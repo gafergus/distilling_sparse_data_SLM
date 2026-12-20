@@ -1,0 +1,67 @@
+experiment_name: rec_split_gold_exact_pg_vote_kl
+output_dir: ./outputs/rec_split_gold_exact_pg
+
+labeled_fit_path: ./data/fit800.jsonl
+labeled_dev_path: ./data/dev200.jsonl
+unlabeled_path: ./data/pseudo9500.jsonl
+eval_path: ./data/eval.jsonl
+
+task:
+  task_type: recommendation
+  task_name: next_behavior_recommendation
+  system_prompt: >
+    You are a recommendation assistant. Given the user's history and candidate items,
+    select the single item the user is most likely to interact with next.
+    Respond with ONLY the candidate number.
+  choice_style: numeric
+
+stage1:
+  llm:
+    provider: openai_compatible
+    model: deepseek-v4.1-flash
+    api_key_env: OPENAI_API_KEY
+    temperature: 0.7
+    eval_temperature: 0.0
+    initial_max_tokens: 4096
+    retry_max_tokens: 16384
+    max_concurrency: 16
+  num_rounds: 4
+  candidates_per_round: 4
+  seeds: [0, 1]
+  laplace_alpha: 0.5
+  calibrate_dev_soft_targets: true
+
+stage2:
+  model_name_or_path: Qwen/Qwen3.5-0.8B-Base
+  mode: split_gold
+  steps: 792
+  batch_size: 16
+  gold_rows_per_step: 4
+  pseudo_rows_per_step: 12
+  learning_rate: 1.0e-5
+  bf16: true
+  permute_candidates: true
+  seeds: [0, 1, 2]
+  split_seed: 0
+  sft_gold_fraction: 0.5
+
+stage3:
+  algorithm: exact_pg
+  anchor_type: smoothed_votes
+  anchor_kl_weight: 0.5
+  ref_kl_weight: 1.0e-3
+  learning_rate: 2.0e-6
+  prompt_batch_size: 64
+  mini_batch_size: 16
+  unlabeled_batch_size: 64
+  num_passes: 3
+  exact_pg_normalize_adv: false
+  bf16: true
+  permute_candidates: true
+
+eval:
+  batch_size: 32
+  tta_permutations: 0
+  bootstrap_resamples: 10000
+  run_dedup_eval: true
+  run_candidate_only_diagnostic: true

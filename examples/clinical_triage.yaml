@@ -1,0 +1,55 @@
+experiment_name: clinical_triage_evodrl
+output_dir: ./outputs/clinical_triage
+
+labeled_all_path: ./data/triage_labeled.jsonl
+dev_fraction: 0.2
+unlabeled_path: ./data/triage_unlabeled.jsonl
+eval_path: ./data/triage_eval.jsonl
+
+task:
+  task_type: classification
+  task_name: emergency_clinical_triage
+  system_prompt: >
+    You are a clinical triage decision support model. Given a patient presentation,
+    assign the single most appropriate triage urgency level. Respond with ONLY the label.
+  context_label: Patient Presentation
+  candidates_label: Triage Levels
+  choice_style: alpha
+  fixed_candidates:
+    - "ESI-1: Immediate life-saving intervention"
+    - "ESI-2: High risk / severe pain / altered mental status"
+    - "ESI-3: Urgent, multiple resources needed"
+    - "ESI-4/5: Less urgent / non-urgent"
+
+stage1:
+  llm:
+    provider: openai_compatible
+    model: gpt-4o
+    api_key_env: OPENAI_API_KEY
+    initial_max_tokens: 4096
+    retry_max_tokens: 16384
+  num_rounds: 4
+  candidates_per_round: 4
+  seeds: [0, 1]
+  laplace_alpha: 0.5
+
+stage2:
+  model_name_or_path: Qwen/Qwen3.5-0.8B-Base
+  mode: split_gold
+  steps: 792
+  batch_size: 16
+  gold_rows_per_step: 4
+  pseudo_rows_per_step: 12
+  learning_rate: 1.0e-5
+  seeds: [0, 1, 2]
+
+stage3:
+  algorithm: exact_pg
+  anchor_type: smoothed_votes
+  anchor_kl_weight: 0.5
+  ref_kl_weight: 1.0e-3
+  learning_rate: 2.0e-6
+  prompt_batch_size: 64
+  mini_batch_size: 16
+  unlabeled_batch_size: 64
+  num_passes: 3

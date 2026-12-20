@@ -1,0 +1,74 @@
+[build-system]
+requires = ["hatchling>=1.21.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "distilling-sparse-data-slm"
+version = "0.1.0"
+description = "General-purpose implementation of EvoDRL (Evolve-Distill-Reinforce): compressing self-evolving black-box LLM teacher portfolios into compact SLMs under sparse feedback."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+    { name = "gafergus" },
+]
+keywords = [
+    "distillation",
+    "slm",
+    "evodrl",
+    "reinforcement-learning",
+    "grpo",
+    "policy-gradient",
+    "sparse-feedback",
+    "multi-teacher",
+]
+dependencies = [
+    "numpy>=1.24.0",
+    "scipy>=1.10.0",
+    "pyyaml>=6.0",
+    "pydantic>=2.0.0",
+    "tqdm>=4.65.0",
+    "torch>=2.1.0",
+]
+
+[project.optional-dependencies]
+hf = [
+    "transformers>=4.45.0",
+    "accelerate>=0.34.0",
+    "safetensors>=0.4.0",
+]
+openai = [
+    "openai>=1.40.0",
+]
+gemini = [
+    "google-genai>=1.0.0",
+]
+peft = [
+    "peft>=0.13.0",
+]
+all = [
+    "transformers>=4.45.0",
+    "accelerate>=0.34.0",
+    "safetensors>=0.4.0",
+    "openai>=1.40.0",
+    "google-genai>=1.0.0",
+    "peft>=0.13.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.6.0",
+]
+
+[project.scripts]
+evodrl = "evodrl.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/evodrl"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
