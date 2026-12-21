@@ -1,0 +1,49 @@
+# 100% Free Local Big Teacher via Ollama (No API keys, no rate limits)
+# Install Ollama (https://ollama.com/download), pull a model, and test:
+#   ollama pull qwen2.5:14b
+#   evodrl test-connection --preset ollama_local
+#   evodrl run-all --config examples/free_ollama_local_teacher.yaml
+
+experiment_name: free_ollama_local_to_qwen_slm
+output_dir: ./outputs/free_ollama_local_to_qwen_slm
+
+labeled_all_path: ./data/labeled.jsonl
+dev_fraction: 0.2
+unlabeled_path: ./data/unlabeled.jsonl
+eval_path: ./data/eval.jsonl
+
+task:
+  task_type: generic
+  task_name: my_custom_decision_task
+  choice_style: numeric
+
+stage1:
+  llm:
+    preset: ollama_local
+    model: qwen2.5:14b
+    max_concurrency: 2
+  num_rounds: 3
+  candidates_per_round: 3
+  seeds: [0]
+  laplace_alpha: 0.5
+
+stage2:
+  model_name_or_path: Qwen/Qwen2.5-0.5B-Instruct
+  mode: split_gold
+  steps: 400
+  batch_size: 16
+  gold_rows_per_step: 4
+  pseudo_rows_per_step: 12
+  learning_rate: 1.0e-5
+  seeds: [0, 1, 2]
+
+stage3:
+  algorithm: exact_pg
+  anchor_type: smoothed_votes
+  anchor_kl_weight: 0.5
+  ref_kl_weight: 1.0e-3
+  learning_rate: 2.0e-6
+  prompt_batch_size: 64
+  mini_batch_size: 16
+  unlabeled_batch_size: 64
+  num_passes: 3

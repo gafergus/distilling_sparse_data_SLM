@@ -1,0 +1,48 @@
+# Free Big Teacher: Google Gemini 2.5 Flash (AI Studio Free Tier)
+# Get a free API key at https://aistudio.google.com/apikey and run:
+#   export GEMINI_API_KEY="your-key"
+#   evodrl test-connection --preset gemini_flash_free
+#   evodrl run-all --config examples/free_gemini_teacher.yaml
+
+experiment_name: free_gemini_to_qwen_slm
+output_dir: ./outputs/free_gemini_to_qwen_slm
+
+labeled_all_path: ./data/labeled.jsonl
+dev_fraction: 0.2
+unlabeled_path: ./data/unlabeled.jsonl
+eval_path: ./data/eval.jsonl
+
+task:
+  task_type: generic
+  task_name: my_custom_decision_task
+  choice_style: numeric
+
+stage1:
+  llm:
+    preset: gemini_flash_free
+    max_concurrency: 4
+  num_rounds: 3
+  candidates_per_round: 3
+  seeds: [0]
+  laplace_alpha: 0.5
+
+stage2:
+  model_name_or_path: Qwen/Qwen2.5-0.5B-Instruct
+  mode: split_gold
+  steps: 400
+  batch_size: 16
+  gold_rows_per_step: 4
+  pseudo_rows_per_step: 12
+  learning_rate: 1.0e-5
+  seeds: [0, 1, 2]
+
+stage3:
+  algorithm: exact_pg
+  anchor_type: smoothed_votes
+  anchor_kl_weight: 0.5
+  ref_kl_weight: 1.0e-3
+  learning_rate: 2.0e-6
+  prompt_batch_size: 64
+  mini_batch_size: 16
+  unlabeled_batch_size: 64
+  num_passes: 3

@@ -366,3 +366,22 @@ def test_evaluation_tta_bootstrap_and_end_to_end_pipeline(tmp_path: Path) -> Non
     s2 = ChoiceStudentModel.from_pretrained(summary.stage2_checkpoints[0], device="cpu", bf16=False)
     mem_rep = gold_memorization_check(s2, fit_ex, build_task_adapter(cfg.task), batch_size=4)
     assert 0.0 <= mem_rep.rl_gold_micro_hit1 <= 1.0
+
+
+def test_free_model_presets_and_overrides() -> None:
+    groq_cfg = LLMBackendConfig(preset="groq_llama70b")
+    assert groq_cfg.provider == "openai_compatible"
+    assert groq_cfg.api_base == "https://api.groq.com/openai/v1"
+    assert groq_cfg.api_key_env == "GROQ_API_KEY"
+    assert "70b" in groq_cfg.model.lower()
+
+    gemini_cfg = LLMBackendConfig(preset="gemini_flash_free", model="gemini-2.5-pro")
+    assert gemini_cfg.provider == "gemini"
+    assert gemini_cfg.api_key_env == "GEMINI_API_KEY"
+    assert gemini_cfg.model == "gemini-2.5-pro"  # explicit override preserved
+
+    ollama_cfg = LLMBackendConfig(preset="ollama_local")
+    assert ollama_cfg.api_base == "http://localhost:11434/v1"
+
+    with pytest.raises(ValueError, match="Unknown model preset"):
+        LLMBackendConfig(preset="nonexistent_preset")

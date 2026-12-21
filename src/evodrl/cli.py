@@ -7,8 +7,9 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from evodrl.core.config import EvoDRLConfig
+from evodrl.core.config import EvoDRLConfig, LLMBackendConfig
 from evodrl.core.llm_backend import build_llm_backend
+from evodrl.core.presets import format_presets_table
 from evodrl.core.schema import load_examples_jsonl
 from evodrl.core.splitting import create_gold_isolation_split, split_labeled_data
 from evodrl.core.tasks import build_task_adapter
@@ -82,6 +83,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_rl.add_argument("--seed", type=int, default=0)
     p_rl.add_argument("--device", default=None)
 
+    # list-presets
+    sub.add_parser("list-presets", help="List built-in FREE big-model presets for Stage 1 testing")
+
+    # test-connection
+    p_tc = sub.add_parser("test-connection", help="Send a quick test prompt to a teacher preset")
+    p_tc.add_argument("--preset", required=True, help="Preset name (run `evodrl list-presets`)")
+    p_tc.add_argument("--model", default=None, help="Optional model override")
+
     # evaluate
     p_ev = sub.add_parser("evaluate", help="Evaluate a student checkpoint on labeled eval set")
     p_ev.add_argument("--config", required=True)
@@ -89,6 +98,43 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_ev.add_argument("--device", default=None)
 
     args = parser.parse_args(argv)
+
+    if args.command == "list-presets":
+        print(format_presets_table())
+        return 0
+
+    if args.command == "test-connection":
+        llm_kwargs = {"preset": args.preset}
+        if args.model:
+            llm_kwargs["model"] = args.model
+        llm_cfg = LLMBackendConfig(**llm_kwargs)
+        backend = build_llm_backend(llm_cfg)
+        resp = backend.complete(
+            [
+                {"role": "system", "content": "Respond with ONLY the number of the best option."},
+                {
+                    "role": "user",
+                    "content": "Ticket: I was double-charged on my invoice.\n1. Billing\n2. Security\n3. Bug",
+                },
+            ],
+            temperature=0.0,
+            max_tokens=64,
+        )
+        print(
+            json.dumps(
+                {
+                    "preset": args.preset,
+                    "provider": llm_cfg.provider,
+                    "model": llm_cfg.model,
+                    "api_base": llm_cfg.api_base,
+                    "response_text": resp.text.strip(),
+                    "finish_reason": resp.finish_reason,
+                },
+                indent=2,
+            )
+        )
+        return 0
+
     cfg = EvoDRLConfig.from_yaml(args.config)
     task = build_task_adapter(cfg.task)
     out_dir = Path(cfg.output_dir)

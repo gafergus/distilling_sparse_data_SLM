@@ -6,12 +6,20 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from evodrl.core.presets import get_preset
 
 
 class LLMBackendConfig(BaseModel):
-    """Configuration for the frozen black-box teacher LLM in Stage 1."""
+    """Configuration for the frozen black-box teacher LLM in Stage 1.
 
+    Tip: Set `preset` to one of the built-in free big-model presets (e.g.,
+    'gemini_flash_free', 'groq_llama70b', 'openrouter_free', 'github_models_free',
+    'ollama_local', or 'mock') to auto-fill provider, model, api_base, and api_key_env.
+    """
+
+    preset: str | None = None
     provider: Literal["openai_compatible", "gemini", "mock"] = "openai_compatible"
     model: str = "deepseek-v4.1-flash"
     api_base: str | None = None
@@ -22,6 +30,22 @@ class LLMBackendConfig(BaseModel):
     retry_max_tokens: int = 16384
     max_concurrency: int = 8
     timeout_seconds: float = 120.0
+
+    @model_validator(mode="after")
+    def _apply_preset(self) -> LLMBackendConfig:
+        if self.preset is None:
+            return self
+        p = get_preset(self.preset)
+        fields_set = self.model_fields_set
+        if "provider" not in fields_set:
+            self.provider = p.provider
+        if "model" not in fields_set:
+            self.model = p.model
+        if "api_base" not in fields_set:
+            self.api_base = p.api_base
+        if "api_key_env" not in fields_set:
+            self.api_key_env = p.api_key_env
+        return self
 
 
 class TaskConfig(BaseModel):
