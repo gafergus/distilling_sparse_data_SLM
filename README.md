@@ -122,6 +122,8 @@ Ready-to-use YAML configs for free teachers are also provided in `examples/`:
 - [examples/free_gemini_teacher.yaml](examples/free_gemini_teacher.yaml) — Gemini 2.5 Flash free tier → Qwen SLM
 - [examples/free_groq_llama70b_teacher.yaml](examples/free_groq_llama70b_teacher.yaml) — Groq Llama 3.3 70B free tier → Qwen SLM
 - [examples/free_ollama_local_teacher.yaml](examples/free_ollama_local_teacher.yaml) — Local Ollama → Qwen SLM
+- [examples/tinker_off_policy_distillation.yaml](examples/tinker_off_policy_distillation.yaml) — Managed-GPU Stage 2 distillation on **Tinker** (no local GPU needed)
+- [examples/tinker_on_policy_distillation.yaml](examples/tinker_on_policy_distillation.yaml) — **Tinker Cookbook On-Policy Distillation (OPD)** (`Qwen3.5-9B` → `Qwen3.5-4B`)
 - [examples/clinical_triage.yaml](examples/clinical_triage.yaml) — 4-class clinical triage example
 - [examples/recommendation_split_gold_exact_pg.yaml](examples/recommendation_split_gold_exact_pg.yaml) — Paper's primary 1-round recipe
 - [examples/pure_pseudo_self_distilled_grpo.yaml](examples/pure_pseudo_self_distilled_grpo.yaml) — Paper's 2-round self-distilled GRPO recipe
@@ -160,6 +162,11 @@ If you have never worked with distillation or RL before, here is a plain-English
 ### `src/evodrl/stage2/` — Stage 2: Distill into a Compact Student SLM
 - **`student.py`** — Wraps any HuggingFace causal LM (`Qwen/Qwen3.5-0.8B-Base`, `Qwen/Qwen2.5-0.5B-Instruct`, Llama, Gemma, etc., with optional LoRA) as well as `TinyCausalLM` (`tiny-debug`) for instant CPU tests. Extracts exact choice logits, computes answer-only cross-entropy and soft forward-KL losses, saves clean native checkpoints, and includes the optional `LatentStrategyRouter` (RQ3 ablation).
 - **`distill.py`** — Trains the compact student (`Stage2Distiller`) using AdamW + cosine schedule + random candidate permutations each epoch. Supports all paper regimes: `split_gold` (4 gold + 12 pseudo rows/step with equal stream weighting), `pure_pseudo` (16 pseudo rows/step, 0 gold), `all_gold`, `gold_only`, and `soft_kd`.
+
+- **`tinker_distill.py`** — Managed-GPU distillation backend using Thinking Machines Lab's **Tinker API** ([Tinker Distillation Cookbook](https://tinker-docs.thinkingmachines.ai/cookbook/recipes/distillation/)). Lets you train compact LoRA students without a local GPU in three modes:
+  1. **Off-Policy Stage 2 (`off_policy_sft`)**: Hard-stream, Split-Gold, or Soft-KL distillation using Tinker `Datum` + `cross_entropy`.
+  2. **On-Policy Distillation (`on_policy_distillation`)**: Student samples on-policy rollouts on $\mathcal{D}_U$, a frozen Tinker teacher scores them via `compute_logprobs`, and the student updates via `importance_sampling` with reverse-KL advantages $A = \log p_{\text{teacher}} - \log p_{\text{student}}$.
+  3. **Stage 3 Vote-Anchored RL (`stage3_rl`)**: Combines `importance_sampling` RL on held-out gold $\mathcal{D}_L^{\text{rl}}$ with forward-KL vote anchor datums on $\mathcal{D}_U$.
 
 ### `src/evodrl/stage3/` — Stage 3: Teacher-Anchored Few-Shot RL
 - **`reinforce.py`** — Refines the Stage 2 student on the **held-out gold labels** $\mathcal{D}_L^{\text{rl}}$ while anchoring its predictions on unlabeled $\mathcal{D}_U$ via forward KL toward $q_{\text{vote}}$ (so the student gains from real ground truth without forgetting the broad knowledge it distilled in Stage 2):
@@ -209,6 +216,22 @@ Save your labeled data (`labeled.jsonl`), unlabeled data (`unlabeled.jsonl`), an
 
 ```bash
 evodrl run-all --config examples/free_gemini_teacher.yaml
+```
+
+### Running Distillation on Tinker (No Local GPU Required)
+
+If you don't have a local GPU, you can run Stage 2 off-policy distillation, **On-Policy Distillation (OPD)**, or Stage 3 vote-anchored RL on Thinking Machines Lab's managed GPUs via [Tinker](https://tinker-docs.thinkingmachines.ai/cookbook/recipes/distillation/):
+
+```bash
+pip install -e ".[tinker]"
+export TINKER_API_KEY="your-tinker-key"
+
+# Option 1: EvoDRL Stage 2 Hard-Stream / Split-Gold SFT on Tinker
+evodrl tinker-distill --config examples/tinker_off_policy_distillation.yaml \
+  --hard-stream outputs/stage1/hard_stream.jsonl
+
+# Option 2: Tinker Cookbook On-Policy Distillation (frozen teacher -> student)
+evodrl tinker-distill --config examples/tinker_on_policy_distillation.yaml
 ```
 
 ---

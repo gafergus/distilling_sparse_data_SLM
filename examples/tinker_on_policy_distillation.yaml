@@ -1,0 +1,36 @@
+# Tinker Managed-GPU On-Policy Distillation (Tinker Cookbook OPD Recipe)
+# Reference: https://tinker-docs.thinkingmachines.ai/cookbook/recipes/distillation/
+#
+# Student generates on-policy rollouts on D_U; a frozen Tinker teacher scores them via
+# compute_logprobs; student updates via importance_sampling with A = log p_teacher - log p_student.
+#
+# Usage:
+#   pip install -e ".[tinker]"
+#   export TINKER_API_KEY="your-tinker-key"
+#   evodrl tinker-distill --config examples/tinker_on_policy_distillation.yaml
+
+experiment_name: tinker_on_policy_distillation
+output_dir: ./outputs/tinker_on_policy_distillation
+
+unlabeled_path: ./data/unlabeled.jsonl
+
+task:
+  task_type: generic
+  task_name: contextual_decision
+  choice_style: numeric
+
+stage2:
+  batch_size: 16
+  learning_rate: 1.0e-4
+
+tinker:
+  enabled: true
+  mode: on_policy_distillation
+  base_model: Qwen/Qwen3.5-4B
+  teacher_model: Qwen/Qwen3.5-9B
+  lora_rank: 64
+  max_seq_len: 2048
+  opd_steps: 100
+  opd_kl_coef: 1.0
+  api_key_env: TINKER_API_KEY
+  use_mock: false

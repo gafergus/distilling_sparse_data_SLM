@@ -1,0 +1,38 @@
+# Tinker Managed-GPU Off-Policy Distillation (EvoDRL Stage 2 on Tinker)
+# Reference: https://tinker-docs.thinkingmachines.ai/cookbook/recipes/distillation/
+#
+# Usage:
+#   pip install -e ".[tinker]"
+#   export TINKER_API_KEY="your-tinker-key"
+#   evodrl tinker-distill --config examples/tinker_off_policy_distillation.yaml \
+#       --hard-stream outputs/stage1/hard_stream.jsonl
+
+experiment_name: tinker_off_policy_stage2
+output_dir: ./outputs/tinker_off_policy_stage2
+
+labeled_all_path: ./data/labeled.jsonl
+dev_fraction: 0.2
+unlabeled_path: ./data/unlabeled.jsonl
+
+task:
+  task_type: generic
+  task_name: contextual_decision
+  choice_style: numeric
+
+stage2:
+  mode: split_gold
+  steps: 400
+  batch_size: 16
+  gold_rows_per_step: 4
+  pseudo_rows_per_step: 12
+  learning_rate: 1.0e-4
+  permute_candidates: true
+
+tinker:
+  enabled: true
+  mode: off_policy_sft
+  base_model: Qwen/Qwen3.5-4B
+  lora_rank: 32
+  max_seq_len: 2048
+  api_key_env: TINKER_API_KEY
+  use_mock: false

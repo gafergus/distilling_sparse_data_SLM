@@ -23,6 +23,7 @@ from evodrl.stage1.annotate import (
 from evodrl.stage1.evolve import EvolutionResult, PortfolioEvolver
 from evodrl.stage2.distill import Stage2Distiller
 from evodrl.stage2.student import ChoiceStudentModel
+from evodrl.stage2.tinker_distill import TinkerDistiller
 from evodrl.stage3.anchors import build_self_ensemble_supervision
 from evodrl.stage3.reinforce import Stage3Reinforcer
 
@@ -90,6 +91,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_tc = sub.add_parser("test-connection", help="Send a quick test prompt to a teacher preset")
     p_tc.add_argument("--preset", required=True, help="Preset name (run `evodrl list-presets`)")
     p_tc.add_argument("--model", default=None, help="Optional model override")
+
+    # tinker-distill
+    p_tk = sub.add_parser(
+        "tinker-distill",
+        help="Run Stage 2 off-policy, On-Policy Distillation (OPD), or Stage 3 RL on Tinker managed GPUs",
+    )
+    p_tk.add_argument("--config", required=True)
+    p_tk.add_argument("--hard-stream", default=None, help="Path to Stage 1 hard_stream.jsonl (off_policy_sft)")
+    p_tk.add_argument("--supervision", default=None, help="Path to unlabeled_supervision.jsonl (soft_kd / stage3_rl)")
+    p_tk.add_argument("--seed", type=int, default=0)
 
     # evaluate
     p_ev = sub.add_parser("evaluate", help="Evaluate a student checkpoint on labeled eval set")
@@ -227,6 +238,65 @@ def main(argv: Sequence[str] | None = None) -> int:
             output_dir=out_dir / "stage3" / f"seed_{args.seed}",
             seed=args.seed,
         )
+        print(res.model_dump_json(indent=2))
+        return 0
+
+    if args.command == "tinker-distill":
+        unlabeled_ex = load_examples_jsonl(cfg.unlabeled_path)  # type: ignore[arg-type]
+        distiller = TinkerDistiller(task=task, tinker_config=cfg.tinker)
+        mode = cfg.tinker.mode
+
+        if mode == "off_policy_sft":
+            fit_ex, _ = _load_fit_dev(cfg)
+            gold_split = create_gold_isolation_split(
+                fit_ex,
+                mode=cfg.stage2.mode,
+                sft_fraction=cfg.stage2.sft_gold_fraction,
+                seed=cfg.stage2.split_seed,
+            )
+            hard_stream = load_hard_stream(args.hard_stream) if args.hard_stream else None
+            sup_map = load_unlabeled_supervision(args.supervision) if args.supervision else None
+            res = distiller.run_off_policy_stage2(
+                stage2_config=cfg.stage2,
+                sft_gold=gold_split.sft_gold,
+                unlabeled_examples=unlabeled_ex,
+                hard_stream=hard_stream,
+                supervision_map=sup_map,
+                seed=args.seed,
+                output_dir=out_dir / "tinker_stage2" / f"seed_{args.seed}",
+            )
+        elif mode == "on_policy_distillation":
+            res = distiller.run_on_policy_distillation(
+                unlabeled_examples=unlabeled_ex,
+                steps=cfg.tinker.opd_steps,
+                batch_size=cfg.stage2.batch_size,
+                learning_rate=cfg.stage2.learning_rate,
+                kl_coef=cfg.tinker.opd_kl_coef,
+                seed=args.seed,
+                output_dir=out_dir / "tinker_opd" / f"seed_{args.seed}",
+            )
+        elif mode == "stage3_rl":
+            fit_ex, _ = _load_fit_dev(cfg)
+            gold_split = create_gold_isolation_split(
+                fit_ex,
+                mode=cfg.stage2.mode,
+                sft_fraction=cfg.stage2.sft_gold_fraction,
+                seed=cfg.stage2.split_seed,
+            )
+            if not args.supervision:
+                raise ValueError("--supervision is required for tinker.mode=stage3_rl")
+            sup_map = load_unlabeled_supervision(args.supervision)
+            res = distiller.run_stage3_anchored_rl(
+                stage3_config=cfg.stage3,
+                rl_gold=gold_split.rl_gold,
+                unlabeled_examples=unlabeled_ex,
+                supervision_map=sup_map,
+                seed=args.seed,
+                output_dir=out_dir / "tinker_stage3" / f"seed_{args.seed}",
+            )
+        else:
+            raise ValueError(f"Unknown tinker.mode: {mode}")
+
         print(res.model_dump_json(indent=2))
         return 0
 

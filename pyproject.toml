@@ -46,6 +46,9 @@ gemini = [
 peft = [
     "peft>=0.13.0",
 ]
+tinker = [
+    "tinker>=0.1.0",
+]
 all = [
     "transformers>=4.45.0",
     "accelerate>=0.34.0",
@@ -53,6 +56,7 @@ all = [
     "openai>=1.40.0",
     "google-genai>=1.0.0",
     "peft>=0.13.0",
+    "tinker>=0.1.0",
 ]
 dev = [
     "pytest>=8.0.0",

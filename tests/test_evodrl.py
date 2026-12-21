@@ -15,6 +15,7 @@ from evodrl.core.config import (
     Stage2Config,
     Stage3Config,
     TaskConfig,
+    TinkerConfig,
 )
 from evodrl.core.llm_backend import MockLLMBackend
 from evodrl.core.schema import (
@@ -40,6 +41,7 @@ from evodrl.stage1.evolve import PortfolioEvolver
 from evodrl.stage1.program import DecisionProgram
 from evodrl.stage2.distill import Stage2Distiller
 from evodrl.stage2.student import ChoiceStudentModel
+from evodrl.stage2.tinker_distill import MockTinkerServiceClient, TinkerDistiller
 from evodrl.stage3.anchors import build_self_ensemble_supervision
 from evodrl.stage3.reinforce import Stage3Reinforcer
 
@@ -385,3 +387,89 @@ def test_free_model_presets_and_overrides() -> None:
 
     with pytest.raises(ValueError, match="Unknown model preset"):
         LLMBackendConfig(preset="nonexistent_preset")
+
+
+def test_tinker_off_policy_on_policy_and_stage3_rl(tmp_path: Path) -> None:
+    fit_ex = _make_examples(12, seed_tag="tk_fit", labeled=True)
+    u_ex = _make_examples(12, seed_tag="tk_u", labeled=False)
+    task = build_task_adapter(TaskConfig(task_type="generic"))
+
+    s1_cfg = Stage1Config(
+        llm=LLMBackendConfig(preset="mock", max_concurrency=1),
+        num_rounds=1,
+        candidates_per_round=1,
+        seeds=[0],
+    )
+    backend = MockLLMBackend(s1_cfg.llm, seed=0)
+    evo_res = PortfolioEvolver(backend, task, s1_cfg).evolve(fit_ex, fit_ex[:4])
+    bundle = PortfolioAnnotator(backend, task, s1_cfg).annotate(
+        evo_res.programs,
+        u_ex,
+        fit_ex,
+        tmp_path / "s1",
+        dev_examples=fit_ex[:4],
+        dev_predictions=evo_res.dev_predictions,
+    )
+    hard = load_hard_stream(bundle.hard_stream_path)
+    sup = load_unlabeled_supervision(bundle.supervision_path)
+
+    mock_service = MockTinkerServiceClient()
+    tk_cfg = TinkerConfig(
+        enabled=True,
+        base_model="Qwen/Qwen3.5-4B",
+        teacher_model="Qwen/Qwen3.5-9B",
+        lora_rank=16,
+        opd_steps=3,
+        use_mock=True,
+    )
+    distiller = TinkerDistiller(task=task, tinker_config=tk_cfg, service_client=mock_service)
+
+    # 1. Off-policy Stage 2 (split_gold + soft_kd)
+    s2_split = distiller.run_off_policy_stage2(
+        Stage2Config(mode="split_gold", steps=3, batch_size=4, gold_rows_per_step=2, pseudo_rows_per_step=2),
+        sft_gold=fit_ex[:6],
+        unlabeled_examples=u_ex,
+        hard_stream=hard,
+        output_dir=tmp_path / "tk_s2_split",
+    )
+    assert s2_split.steps_completed == 3
+    assert s2_split.checkpoint_uri.startswith("tinker://")
+
+    s2_soft = distiller.run_off_policy_stage2(
+        Stage2Config(mode="soft_kd", steps=2, batch_size=4),
+        unlabeled_examples=u_ex,
+        supervision_map=sup,
+        output_dir=tmp_path / "tk_s2_soft",
+    )
+    assert s2_soft.steps_completed == 2
+
+    # 2. Tinker Cookbook On-Policy Distillation (OPD)
+    opd_res = distiller.run_on_policy_distillation(
+        unlabeled_examples=u_ex,
+        steps=3,
+        batch_size=4,
+        learning_rate=1e-4,
+        output_dir=tmp_path / "tk_opd",
+    )
+    assert opd_res.steps_completed == 3
+    assert opd_res.teacher_model == "Qwen/Qwen3.5-9B"
+
+    # 3. Stage 3 Vote-Anchored RL on Tinker (Exact-PG + GRPO)
+    rl_exact = distiller.run_stage3_anchored_rl(
+        Stage3Config(algorithm="exact_pg", prompt_batch_size=4, unlabeled_batch_size=4, max_steps=2),
+        rl_gold=fit_ex[6:],
+        unlabeled_examples=u_ex,
+        supervision_map=sup,
+        output_dir=tmp_path / "tk_s3_exact",
+    )
+    assert rl_exact.steps_completed == 2
+
+    rl_grpo = distiller.run_stage3_anchored_rl(
+        Stage3Config(algorithm="grpo", grpo_num_rollouts=4, prompt_batch_size=4, unlabeled_batch_size=4, max_steps=2),
+        rl_gold=fit_ex[6:],
+        unlabeled_examples=u_ex,
+        supervision_map=sup,
+        output_dir=tmp_path / "tk_s3_grpo",
+    )
+    assert rl_grpo.steps_completed == 2
+    assert len(mock_service.created_training_clients) == 5

@@ -139,6 +139,24 @@ class Stage3Config(BaseModel):
     gold_memorization_warn_threshold: float = 0.80
 
 
+class TinkerConfig(BaseModel):
+    """Configuration for Thinking Machines Lab's Tinker managed-GPU distillation API.
+
+    Reference: https://tinker-docs.thinkingmachines.ai/cookbook/recipes/distillation/
+    """
+
+    enabled: bool = False
+    mode: Literal["off_policy_sft", "on_policy_distillation", "stage3_rl"] = "off_policy_sft"
+    base_model: str = "Qwen/Qwen3.5-4B"
+    teacher_model: str | None = "Qwen/Qwen3.5-9B"
+    lora_rank: int = 32
+    max_seq_len: int = 2048
+    opd_steps: int = 50
+    opd_kl_coef: float = 1.0
+    api_key_env: str = "TINKER_API_KEY"
+    use_mock: bool = False
+
+
 class EvalConfig(BaseModel):
     """Evaluation, paired cluster bootstrap, and diagnostic settings."""
 
@@ -165,6 +183,7 @@ class EvoDRLConfig(BaseModel):
     stage1: Stage1Config = Field(default_factory=Stage1Config)
     stage2: Stage2Config = Field(default_factory=Stage2Config)
     stage3: Stage3Config = Field(default_factory=Stage3Config)
+    tinker: TinkerConfig = Field(default_factory=TinkerConfig)
     eval: EvalConfig = Field(default_factory=EvalConfig)
 
     @classmethod
